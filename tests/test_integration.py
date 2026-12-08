@@ -80,3 +80,26 @@ def test_t2_idempotent_run_and_offline_event(api):
     }
     assert client.post(url).json() == run
     assert client.get(f"/runs/{run['id']}").json() == run
+
+
+def test_t3_restores_previous_version_without_rewriting_history(api):
+    client, _ = api
+    project = client.post("/projects", json={"name": "integration-t3"}).json()
+    hosts = ["lab-a", "lab-b"]
+    first = create_version(client, project["id"], "v1")
+    _, first_run = start_plan(client, first["id"], hosts)
+    assert first_run["status"] == "ok"
+    assert client.post(f"/runs/{first_run['id']}/rollback").status_code == 409
+    second = create_version(client, project["id"], "v2")
+    _, current = start_plan(client, second["id"], hosts)
+    assert current["status"] == "ok"
+    original_url = f"/runs/{current['id']}"
+    response = client.post(original_url + "/rollback")
+    assert response.status_code == 200
+    rollback = response.json()
+    assert rollback["id"] != current["id"]
+    assert rollback["source_run_id"] == current["id"]
+    assert rollback["plan"]["version_id"] == first["id"]
+    assert rollback["status"] == "ok"
+    assert client.get(original_url).json() == current
+    assert client.post(original_url + "/rollback").json() == rollback
