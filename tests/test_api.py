@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+import app.main as main
 from app.database import Base, session
 from app.main import app
 
@@ -14,6 +15,7 @@ from app.main import app
 def client(tmp_path, monkeypatch):
     engine = create_engine(os.getenv("TEST_DATABASE_URL", f"sqlite:///{tmp_path}/test.db"))
     Base.metadata.create_all(engine)
+    monkeypatch.setattr(main, "engine", engine)
     monkeypatch.setenv("LAB_STATE", str(tmp_path / "nodes"))
     monkeypatch.setenv("LAB_TRANSPORT", "local")
 
