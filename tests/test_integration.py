@@ -1,9 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import Session
 from testcontainers.postgres import PostgresContainer
 
 import app.main as main
+from app.models import Version
 
 
 @pytest.fixture(scope="module")
@@ -47,13 +49,34 @@ def test_t1_schema_and_version_persistence(api, postgres_url):
     assert second["id"] != first["id"]
     reopened = create_engine(postgres_url)
     try:
-        from sqlalchemy.orm import Session
-
-        from app.models import Version
-
         with Session(reopened) as db:
             assert db.get(Version, first["id"]).manifest == first["manifest"]
     finally:
         reopened.dispose()
     assert client.get(f"/versions/{first['id']}").json() == first
     assert client.delete(f"/projects/{project_id}").status_code == 409
+
+
+def start_plan(client, version_id, hosts):
+    plan = client.post("/plans", json={"version_id": version_id, "hosts": hosts})
+    assert plan.status_code == 201
+    url = f"/plans/{plan.json()['id']}/runs"
+    started = client.post(url)
+    assert started.status_code == 200
+    return url, started.json()
+
+
+def test_t2_idempotent_run_and_offline_event(api):
+    client, _ = api
+    project = client.post("/projects", json={"name": "integration-t2"}).json()
+    version = create_version(client, project["id"], "v1")
+    url, run = start_plan(client, version["id"], ["lab-a", "lab-offline"])
+    assert run["status"] == "failed"
+    actual = {(e["host"], e["step"], e["status"], e["exit_code"]) for e in run["events"]}
+    assert len(run["events"]) == 4
+    assert actual == {
+        ("lab-a", "probe", "ok", 0), ("lab-a", "install", "ok", 0),
+        ("lab-a", "verify", "ok", 0), ("lab-offline", "probe", "unreachable", None),
+    }
+    assert client.post(url).json() == run
+    assert client.get(f"/runs/{run['id']}").json() == run

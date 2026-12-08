@@ -4,9 +4,10 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.execution import execute_host
 from app.main import find
-from app.models import Project
-from app.schemas import Manifest, ProjectInput, Publication
+from app.models import Project, Version
+from app.schemas import Manifest, PlanInput, ProjectInput, Publication
 
 
 def test_project_name_is_normalized():
@@ -53,3 +54,25 @@ def test_manifest_release_length_boundary():
     assert len(Manifest(release="a" * 48, steps=["install"]).release) == 48
     with pytest.raises(ValidationError):
         Manifest(release="a" * 49, steps=["install"])
+
+
+def test_plan_accepts_inventory_limit_and_sorts():
+    plan = PlanInput(version_id=1, hosts=["lab-offline", "lab-b", "lab-a"])
+    assert plan.hosts == ["lab-a", "lab-b", "lab-offline"]
+
+
+def test_repeated_hosts_and_steps_are_rejected():
+    with pytest.raises(ValidationError, match="each host must appear once"):
+        PlanInput(version_id=1, hosts=["lab-a", "lab-a"])
+    with pytest.raises(ValidationError, match="install must precede verify"):
+        Manifest(release="v1", steps=["verify", "install"])
+    with pytest.raises(ValidationError, match="use unique steps"):
+        Manifest(release="v1", steps=["install", "install"])
+
+
+def test_offline_host_stops_after_probe():
+    version = Version(project_id=1, manifest={"release": "v1", "steps": ["install", "verify"]})
+    events = execute_host("lab-offline", version)
+    assert [(event.step, event.status, event.exit_code) for event in events] == [
+        ("probe", "unreachable", None),
+    ]
