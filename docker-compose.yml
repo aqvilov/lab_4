@@ -1,0 +1,50 @@
+name: deploy-lab3
+x-node: &node
+  build: ./stand
+  # Compose names each target image independently.
+  healthcheck:
+    test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',22),2).close()"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local password in .env}
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  lab-a:
+    <<: *node
+    environment: {LAB_ALIAS: lab-a}
+    volumes: [keys-a:/keys, state-a:/home/lab]
+  lab-b:
+    <<: *node
+    environment: {LAB_ALIAS: lab-b}
+    volumes: [keys-b:/keys, state-b:/home/lab]
+  api:
+    build: .
+    ports: ["127.0.0.1:${LAB_PORT:-8243}:8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://lab:${POSTGRES_PASSWORD}@db:5432/lab
+      LAB_TRANSPORT: ssh
+    volumes: [keys-a:/lab-keys/lab-a:ro, keys-b:/lab-keys/lab-b:ro]
+    depends_on:
+      db: {condition: service_healthy}
+      lab-a: {condition: service_healthy}
+      lab-b: {condition: service_healthy}
+volumes:
+  db-data:
+  keys-a:
+  keys-b:
+  state-a:
+  state-b:
+
+
