@@ -1,17 +1,17 @@
 # Платформа управления деплоем
-Лабораторная работа № 3, вариант 24. FastAPI публикует снимки сценариев, подтверждает планы и ведёт журнал развёртывания. PostgreSQL хранит данные, два учебных Linux-узла принимают ограниченный набор операций по SSH.
+Лабораторная работа № 4 «Тестирование и мониторинг», вариант 24. FastAPI публикует снимки сценариев, подтверждает планы и ведёт журнал развёртывания. PostgreSQL хранит данные, два учебных Linux-узла принимают ограниченный набор операций по SSH. pytest проверяет поведение API, Prometheus собирает метрики, Grafana отображает их.
 
-## Запуск в терминале PyCharm (PowerShell)
+## Запуск на Windows
 
-Из корня lab_3 выполните:
+Откройте Docker Desktop. Дважды щёлкните `start_lab4.cmd`. После запуска откроются Swagger и панель Grafana. Из терминала PyCharm тот же стенд запускается так:
 
 ```powershell
-if (!(Test-Path .env)) { python -c "import secrets;open('.env','x').write('POSTGRES_PASSWORD='+secrets.token_hex(24)+'\n')" }
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build -d --wait
 python demo.py
 ```
 
-Swagger открыт по адресу http://127.0.0.1:8243/docs. Готовность API и БД проверяется по /health. Пароль из .env передаётся только локальному Compose. Для другого порта задайте LAB_PORT и полный адрес LAB_URL для demo.py.
+Swagger открыт по адресу http://127.0.0.1:8245/docs. `GET /health` проверяет связь с базой через `SELECT 1` и возвращает 503, если база недоступна. Настройки портов находятся в `.env`. Если изменили `LAB_PORT`, перед запуском demo.py укажите полный адрес, например `$env:LAB_URL = 'http://127.0.0.1:8246'`.
 
 Демонстрация создаёт собственный проект и две версии v1/v2. Операция install записывает маркер релиза на учебном узле, verify читает его обратно. Откат создаёт новый запуск для v1. Запрос с lab-offline проверяет обработку недоступности детерминированным примером. Реальные SSH-соединения выполняются для lab-a и lab-b. SSH daemon на узлах принимает только встроенный обработчик. Для окончания демонстрации выполните `docker compose stop`; данные сохранятся в именованных томах.
 
@@ -40,10 +40,20 @@ Swagger открыт по адресу http://127.0.0.1:8243/docs. Готовн�
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 .venv/Scripts/ruff check app tests demo.py stand/handler.py
-.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m pytest -v tests/test_unit.py
+.venv/Scripts/python -m pytest -v tests/test_integration.py
+.venv/Scripts/python -m pytest --cov=app --cov-report=term-missing -q
 ```
 
-По умолчанию тесты используют временную SQLite и файловые узлы. Для тестовой PostgreSQL задаётся TEST_DATABASE_URL. Рабочее приложение читает DATABASE_URL. Для запуска без Docker установите зависимости и выполните `.venv/Scripts/python -m uvicorn app.main:app --port 8243`. В этом режиме локальный файловый адаптер выполняет те же две операции. Для полной демонстрации SSH используйте Compose.
+Десять модульных тестов в `tests/test_unit.py` работают без БД. Три интеграционных теста в `tests/test_integration.py` через Testcontainers поднимают временный PostgreSQL 16. Они проверяют Т1 (снимки версий), Т2 (журнал при частичном отказе) и Т3 (откат). В этих тестах используется файловый адаптер учебных узлов. Реальный SSH проверяется отдельно через `python demo.py` на Compose-стенде. Восемь регрессионных тестов `tests/test_api.py` по умолчанию используют временную SQLite, а в CI получают отдельную тестовую PostgreSQL по `TEST_DATABASE_URL`. Ещё два теста проверяют мониторинг.
+
+## Мониторинг
+
+- [Swagger](http://127.0.0.1:8245/docs) и [экспорт метрик](http://127.0.0.1:8245/metrics).
+- [Prometheus Targets](http://127.0.0.1:9090/targets) показывает `fastapi` со статусом UP. Сбор выполняется раз в 15 секунд.
+- [Grafana](http://127.0.0.1:3000/d/lab4-fastapi) открывает готовую панель в режиме просмотра. Она показывает количество запросов, задержку p95, ошибки 4xx/5xx и запросы в секунду.
+
+Для демонстрации вызовите несколько раз `GET /health` и запросите отсутствующий проект через `GET /projects/2147483647`. Дождитесь очередного опроса Prometheus. Для графиков p95 и RPS нужны как минимум два сбора. В метках используются шаблоны маршрутов вроде `/projects/{project_id}`, поэтому разные ID не порождают новые ряды. Запросы к `/metrics` не увеличивают счётчик.
 
 GitHub Actions выполняет lint → test (PostgreSQL) → build (Compose и сквозной SSH-сценарий). Публикация образа в GHCR предусмотрена только для push тега v*. Команда `git log --oneline --graph --all` показывает фактические приращения проекта.
 

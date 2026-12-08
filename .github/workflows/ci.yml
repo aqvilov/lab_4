@@ -1,4 +1,4 @@
-name: Lab 3 CI
+name: Lab 4 CI
 on:
   push:
     branches: [main, 'feature/**']
@@ -45,7 +45,7 @@ jobs:
             requirements.txt
             requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      - run: python -m pytest --cov=app --cov-report=term-missing -q
 
   build:
     needs: test
@@ -66,7 +66,7 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
-          docker tag deploy-lab3-api "$image"
+          docker tag deploy-lab4-api "$image"
           docker push "$image"
       - if: always()
         run: docker compose down

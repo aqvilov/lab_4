@@ -1,4 +1,4 @@
-name: deploy-lab3
+name: deploy-lab4
 x-node: &node
   build: ./stand
   # Compose names each target image independently.
@@ -31,7 +31,7 @@ services:
     volumes: [keys-b:/keys, state-b:/home/lab]
   api:
     build: .
-    ports: ["127.0.0.1:${LAB_PORT:-8243}:8000"]
+    ports: ["127.0.0.1:${LAB_PORT:-8245}:8000"]
     environment:
       DATABASE_URL: postgresql+psycopg://lab:${POSTGRES_PASSWORD}@db:5432/lab
       LAB_TRANSPORT: ssh
@@ -40,11 +40,32 @@ services:
       db: {condition: service_healthy}
       lab-a: {condition: service_healthy}
       lab-b: {condition: service_healthy}
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      api: {condition: service_healthy}
+  grafana:
+    image: grafana/grafana:12.1.1
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
 volumes:
   db-data:
   keys-a:
   keys-b:
   state-a:
   state-b:
+  prometheus-data:
+  grafana-data:
 
 

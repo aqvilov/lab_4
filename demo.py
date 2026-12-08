@@ -4,7 +4,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 import os
 
-base = os.environ.get("LAB_URL", "http://127.0.0.1:8243")
+base = os.environ.get("LAB_URL", "http://127.0.0.1:8245")
 
 
 def call(path, body=None, method="POST"):

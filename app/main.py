@@ -4,12 +4,13 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from . import models as m
 from . import schemas as s
 from .database import Base, engine, session
+from .metrics import RequestMetrics, metrics
 
 DB = Annotated[Session, Depends(session)]
 
@@ -22,6 +23,8 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Deployment Lab", version="1.0", lifespan=lifespan)
+app.add_middleware(RequestMetrics)
+app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
 
 
 def find(db, model, key):
@@ -39,9 +42,12 @@ def commit(db):
         raise HTTPException(409, "resource already exists or is in use") from exc
 
 
-@app.get("/health", tags=["service"])
+@app.get("/health", tags=["service"], responses={503: {"description": "Database unavailable"}})
 def health(db: DB):
-    db.execute(text("SELECT 1"))
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "database unavailable") from exc
     return {"status": "ok"}
 
 
